@@ -1,4 +1,4 @@
-name: BAND Android APK
+name: BAND Android Build
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -36,10 +36,40 @@ jobs:
           gradle-version: "8.9"
           arguments: --no-daemon -p android-app assembleDebug
 
-      - name: Upload APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: BAND-debug-APK
           path: android-app/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Prepare release signing key
+        if: ${{ secrets.BAND_UPLOAD_KEYSTORE_BASE64 != '' && secrets.BAND_UPLOAD_STORE_PASSWORD != '' && secrets.BAND_UPLOAD_KEY_ALIAS != '' && secrets.BAND_UPLOAD_KEY_PASSWORD != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BAND_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/band-upload.jks"
+          echo "BAND_UPLOAD_KEYSTORE_PATH=$RUNNER_TEMP/band-upload.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK and Android App Bundle
+        if: ${{ secrets.BAND_UPLOAD_KEYSTORE_BASE64 != '' && secrets.BAND_UPLOAD_STORE_PASSWORD != '' && secrets.BAND_UPLOAD_KEY_ALIAS != '' && secrets.BAND_UPLOAD_KEY_PASSWORD != '' }}
+        uses: gradle/gradle-build-action@v3
+        env:
+          BAND_UPLOAD_STORE_PASSWORD: ${{ secrets.BAND_UPLOAD_STORE_PASSWORD }}
+          BAND_UPLOAD_KEY_ALIAS: ${{ secrets.BAND_UPLOAD_KEY_ALIAS }}
+          BAND_UPLOAD_KEY_PASSWORD: ${{ secrets.BAND_UPLOAD_KEY_PASSWORD }}
+        with:
+          gradle-version: "8.9"
+          arguments: --no-daemon -p android-app assembleRelease bundleRelease
+
+      - name: Upload signed release files
+        if: ${{ secrets.BAND_UPLOAD_KEYSTORE_BASE64 != '' && secrets.BAND_UPLOAD_STORE_PASSWORD != '' && secrets.BAND_UPLOAD_KEY_ALIAS != '' && secrets.BAND_UPLOAD_KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: BAND-signed-release
+          path: |
+            android-app/app/build/outputs/apk/release/*.apk
+            android-app/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14
