@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseStoreFile = System.getenv("BAND_UPLOAD_KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("BAND_UPLOAD_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("BAND_UPLOAD_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("BAND_UPLOAD_KEY_PASSWORD")
+
 android {
     namespace = "ir.bd2026.band"
     compileSdk = 35
@@ -15,6 +20,22 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        if (
+            !releaseStoreFile.isNullOrBlank() &&
+            !releaseStorePassword.isNullOrBlank() &&
+            !releaseKeyAlias.isNullOrBlank() &&
+            !releaseKeyPassword.isNullOrBlank()
+        ) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -22,6 +43,14 @@ android {
         }
         release {
             isMinifyEnabled = false
+            if (
+                !releaseStoreFile.isNullOrBlank() &&
+                !releaseStorePassword.isNullOrBlank() &&
+                !releaseKeyAlias.isNullOrBlank() &&
+                !releaseKeyPassword.isNullOrBlank()
+            ) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
