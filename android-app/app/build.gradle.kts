@@ -63,3 +63,4 @@ android {
         jvmTarget = "17"
     }
 }
+Trigger signed release buld
