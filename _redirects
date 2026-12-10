@@ -1,0 +1,4 @@
+/band / 301
+/brand / 301
+/band/* / 301
+/brand/* / 301
