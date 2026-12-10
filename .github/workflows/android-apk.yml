@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - android-band-app
+      - twa-band-manifest
     paths:
       - "android-app/**"
       - ".github/workflows/android-apk.yml"
@@ -50,13 +51,13 @@ jobs:
           retention-days: 14
 
       - name: Prepare release signing key
-        if: ${{ env.BAND_UPLOAD_KEYSTORE_BASE64 != '' && env.BAND_UPLOAD_STORE_PASSWORD != '' && env.BAND_UPLOAD_KEY_ALIAS != '' && env.BAND_UPLOAD_KEY_PASSWORD != '' }}
+        if: ${{ github.ref == 'refs/heads/android-band-app' && env.BAND_UPLOAD_KEYSTORE_BASE64 != '' && env.BAND_UPLOAD_STORE_PASSWORD != '' && env.BAND_UPLOAD_KEY_ALIAS != '' && env.BAND_UPLOAD_KEY_PASSWORD != '' }}
         run: |
           echo "$BAND_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/band-upload.jks"
           echo "BAND_UPLOAD_KEYSTORE_PATH=$RUNNER_TEMP/band-upload.jks" >> "$GITHUB_ENV"
 
       - name: Build signed release APK and Android App Bundle
-        if: ${{ env.BAND_UPLOAD_KEYSTORE_BASE64 != '' && env.BAND_UPLOAD_STORE_PASSWORD != '' && env.BAND_UPLOAD_KEY_ALIAS != '' && env.BAND_UPLOAD_KEY_PASSWORD != '' }}
+        if: ${{ github.ref == 'refs/heads/android-band-app' && env.BAND_UPLOAD_KEYSTORE_BASE64 != '' && env.BAND_UPLOAD_STORE_PASSWORD != '' && env.BAND_UPLOAD_KEY_ALIAS != '' && env.BAND_UPLOAD_KEY_PASSWORD != '' }}
         uses: gradle/gradle-build-action@v3
         env:
           BAND_UPLOAD_STORE_PASSWORD: ${{ secrets.BAND_UPLOAD_STORE_PASSWORD }}
@@ -67,7 +68,7 @@ jobs:
           arguments: --no-daemon -p android-app assembleRelease bundleRelease
 
       - name: Upload signed release files
-        if: ${{ env.BAND_UPLOAD_KEYSTORE_BASE64 != '' && env.BAND_UPLOAD_STORE_PASSWORD != '' && env.BAND_UPLOAD_KEY_ALIAS != '' && env.BAND_UPLOAD_KEY_PASSWORD != '' }}
+        if: ${{ github.ref == 'refs/heads/android-band-app' && env.BAND_UPLOAD_KEYSTORE_BASE64 != '' && env.BAND_UPLOAD_STORE_PASSWORD != '' && env.BAND_UPLOAD_KEY_ALIAS != '' && env.BAND_UPLOAD_KEY_PASSWORD != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: BAND-signed-release
