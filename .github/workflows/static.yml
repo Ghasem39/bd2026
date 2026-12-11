@@ -1,28 +1,22 @@
-# Simple workflow for deploying static content to GitHub Pages
+# Validated static mirror for the official BD2026 site.
+# Cloudflare Pages remains the production host until its Git connection is explicitly enabled.
 name: Deploy static content to Pages
 
 on:
-  # Runs on pushes targeting the default branch
   push:
     branches: ["main"]
-
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
 jobs:
-  # Single deploy job since we're just deploying
   deploy:
     environment:
       name: github-pages
@@ -31,13 +25,109 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate release files and prepare clean mirror
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          import subprocess
+          import xml.etree.ElementTree as ET
+
+          root = Path(".")
+          html_path = root / "index.html"
+          robots_path = root / "robots.txt"
+          sitemap_path = root / "sitemap.xml"
+          redirects_path = root / "_redirects"
+          headers_path = root / "_headers"
+          worker_path = root / "worker/BD2026-worker-DOCUMENTED.js"
+
+          required = [html_path, robots_path, sitemap_path, redirects_path, headers_path, worker_path]
+          missing = [str(p) for p in required if not p.is_file() or p.stat().st_size == 0]
+          if missing:
+              raise SystemExit("Missing or empty release files: " + ", ".join(missing))
+
+          class MetaParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.canonical = []
+                  self.robots = []
+                  self.local_assets = []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == "link" and "canonical" in a.get("rel", "").lower().split():
+                      self.canonical.append(a.get("href", ""))
+                  if tag == "meta" and a.get("name", "").lower() == "robots":
+                      self.robots.append(a.get("content", ""))
+                  for key in ("src", "href"):
+                      value = a.get(key, "").strip()
+                      if value and not value.startswith(("#", "/", "//", "http:", "https:", "data:", "mailto:", "tel:", "javascript:")):
+                          self.local_assets.append(value)
+
+          page = html_path.read_text(encoding="utf-8")
+          parser = MetaParser()
+          parser.feed(page)
+          if parser.canonical != ["https://bd2026.ir/"]:
+              raise SystemExit(f"Unexpected canonical tags: {parser.canonical}")
+          if len(parser.robots) != 1 or "index" not in parser.robots[0].lower() or "follow" not in parser.robots[0].lower():
+              raise SystemExit(f"Unexpected robots metadata: {parser.robots}")
+          if parser.local_assets:
+              raise SystemExit("Add referenced local assets to the Pages mirror before deploying: " + ", ".join(parser.local_assets))
+
+          robots = robots_path.read_text(encoding="utf-8")
+          if "Sitemap: https://bd2026.ir/sitemap.xml" not in robots:
+              raise SystemExit("robots.txt does not advertise the official sitemap")
+
+          sitemap = ET.parse(sitemap_path).getroot()
+          ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+          locations = [node.text for node in sitemap.findall(".//sm:loc", ns)]
+          if locations != ["https://bd2026.ir/"]:
+              raise SystemExit(f"Unexpected sitemap URLs: {locations}")
+
+          redirects = {}
+          for raw in redirects_path.read_text(encoding="utf-8").splitlines():
+              line = raw.strip()
+              if not line or line.startswith("#"):
+                  continue
+              parts = line.split()
+              if len(parts) >= 3:
+                  redirects[parts[0]] = (parts[1], parts[2])
+          for source in ("/band", "/brand"):
+              if redirects.get(source) != ("/", "301"):
+                  raise SystemExit(f"Missing permanent redirect for {source}")
+
+          headers = headers_path.read_text(encoding="utf-8")
+          if "X-Content-Type-Options: nosniff" not in headers:
+              raise SystemExit("_headers is missing the nosniff security header")
+          if "/api/*" in headers or "X-Robots-Tag" in headers:
+              raise SystemExit("Do not apply Worker API robots headers to Pages static responses")
+
+          worker = worker_path.read_text(encoding="utf-8")
+          if "healthReport(env)" not in worker or "MIGRATION_MARKER" not in worker:
+              raise SystemExit("Worker source integrity markers are missing")
+
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+          forbidden = (".jks", ".keystore", ".p12", ".pfx", ".pem", ".key")
+          unsafe = [p for p in tracked if p and Path(p).suffix.lower() in forbidden]
+          if unsafe:
+              raise SystemExit("Potential private-key/keystore files must not be committed: " + ", ".join(unsafe))
+
+          out = root / "_site"
+          out.mkdir(exist_ok=True)
+          for name in ("index.html", "robots.txt", "sitemap.xml"):
+              (out / name).write_bytes((root / name).read_bytes())
+          print("Release validation passed. Clean public mirror prepared in _site/.")
+          PY
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
-      - name: Upload artifact
+
+      - name: Upload clean public mirror
         uses: actions/upload-pages-artifact@v3
         with:
-          # Upload entire repository
-          path: '.'
+          path: "_site"
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
